@@ -1320,7 +1320,7 @@ pub(crate) struct HostList {
     indirect_args: Mutex<Option<(ID3D12Resource, u64)>>,
     /// Scratch buffers of the batched clamps (`crate::indirect::batch`), and
     /// how many batches of this recording have a place in them.
-    batch_args: Mutex<(Vec<ID3D12Resource>, u32)>,
+    batch_args: Mutex<(Vec<ID3D12Resource>, u32, [u32; 2])>,
     /// Refreshes of host copies that a thread of ours is still finding, and
     /// where among the list's steps they belong ([`aside`]).
     coming: Mutex<Option<(usize, std::sync::Arc<aside::Coming>)>>,
@@ -7889,17 +7889,27 @@ impl HostList {
             // `INDIRECT_ARGUMENT`.
             unsafe { self.list.ResourceBarrier(&barriers) };
         }
-        // Buffers this recording had no use for go, but for one: a list kept
-        // those of its busiest recording for good, and with some 1,500 lists
-        // alive that was 12,719 buffers, 3.2 GB of the card by the system's
-        // count (256 KiB each), in eight minutes of play on a 16 GB card
+        // Buffers no recording of late had a use for go: a list kept those of
+        // its busiest recording for good, and with some 1,500 lists alive
+        // that was 12,719 buffers, 3.2 GB of the card by the system's count
+        // (256 KiB each), in eight minutes of play on a 16 GB card
         // (2026-11-27, `VICTORY_INDIRECT_BATCH=1`): past its budget, and
-        // 200 ms a frame on the card from there.
-        const SPARE: usize = 1;
-        if args.0.len() > used + SPARE {
-            let gone: Vec<ID3D12Resource> = args.0.drain(used + SPARE..).collect();
-            drop(args);
-            gone.into_iter().for_each(retire_resource);
+        // 200 ms a frame on the card from there. Kept are those of the
+        // busiest of the last `ROUND` recordings and one more. (Kept were
+        // those of the last recording alone at first: 900 buffers a second
+        // were then made anew.)
+        const ROUND: u32 = 128;
+        let [most, recordings] = args.2;
+        let most = most.max(used as u32);
+        args.2 = [most, recordings + 1];
+        if recordings + 1 >= ROUND {
+            args.2 = [0, 0];
+            let keep = most as usize + 1;
+            if args.0.len() > keep {
+                let gone: Vec<ID3D12Resource> = args.0.drain(keep..).collect();
+                drop(args);
+                gone.into_iter().for_each(retire_resource);
+            }
         }
     }
 
