@@ -7889,6 +7889,18 @@ impl HostList {
             // `INDIRECT_ARGUMENT`.
             unsafe { self.list.ResourceBarrier(&barriers) };
         }
+        // Buffers this recording had no use for go, but for one: a list kept
+        // those of its busiest recording for good, and with some 1,500 lists
+        // alive that was 12,719 buffers, 3.2 GB of the card by the system's
+        // count (256 KiB each), in eight minutes of play on a 16 GB card
+        // (2026-11-27, `VICTORY_INDIRECT_BATCH=1`): past its budget, and
+        // 200 ms a frame on the card from there.
+        const SPARE: usize = 1;
+        if args.0.len() > used + SPARE {
+            let gone: Vec<ID3D12Resource> = args.0.drain(used + SPARE..).collect();
+            drop(args);
+            gone.into_iter().for_each(retire_resource);
+        }
     }
 
     /// Moves `scratch` back to the common state if a clamp left it readable
