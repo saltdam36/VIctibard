@@ -1395,15 +1395,43 @@ mod tests {
     }
 }
 
+/// What the system counts of the card's memory for a buffer of its own of
+/// `size` bytes, as measured on an RX 7800 XT (driver of 2026-11;
+/// `pool::tests::what_a_small_card_buffer_costs`): its 4 KiB pages below
+/// 64 KiB, and from there the next multiple of 256 KiB (64 KiB: 256, 300 KiB:
+/// 512). Other cards may count otherwise; nothing but the log goes by this.
+pub(crate) fn card_charge(size: u64) -> u64 {
+    if size < 64 << 10 { size.max(1).next_multiple_of(4 << 10) } else { size.next_multiple_of(256 << 10) }
+}
+
+/// Whether card buffers are also counted by the place in the source that made
+/// them, for the same line (`VICTORY_CARD_BUFFER_SITES=1`).
+fn card_buffer_sites() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("VICTORY_CARD_BUFFER_SITES").is_some_and(|v| v == "1"))
+}
+
+/// By source file and line: how many card buffers were made there, their
+/// bytes, and what the system counts for them ([`card_buffer_sites`]).
+static CARD_BUFFER_SITES: std::sync::LazyLock<Mutex<std::collections::HashMap<(&'static str, u32), [u64; 3]>>> =
+    std::sync::LazyLock::new(Default::default);
+
+/// Card buffers made so far ([`Host::uav_buffer`]) under 64 KiB, under
+/// 256 KiB, under 1 MiB and from there: how many, their bytes, and what the
+/// system counts for them ([`card_charge`]).
+static CARD_BUFFERS_MADE: [std::sync::atomic::AtomicU64; 12] = [const { std::sync::atomic::AtomicU64::new(0) }; 12];
+
 /// Scratch buffers of batched clamps that lists which have run gave back
 /// ([`HostList::reset`]), in the common state, for the next list to batch.
 static BATCH_SPARES: Mutex<Vec<ID3D12Resource>> = Mutex::new(Vec::new());
-/// How many of them are kept (64 KiB each; the system counts 256 KiB).
-const BATCH_SPARES_KEPT: usize = 512;
+/// How many of them are kept (256 KiB each).
+const BATCH_SPARES_KEPT: usize = 256;
 
 /// The batches of clamped records in one scratch buffer
 /// ([`HostList::batch_place`]).
-const BATCHES: u32 = 8;
+// (It was 8, a buffer of 64 KiB: the system counts 256 KiB of the card for
+// one of those on an RX 7800 XT, as for one of 256 KiB ([`card_charge`]).)
+const BATCHES: u32 = 32;
 
 /// A host command list and its allocator, always used together.
 pub(crate) struct HostList {
@@ -8386,7 +8414,9 @@ impl HostList {
         let alloc = prev
             .saturating_mul(2)
             .max(needed)
-            .next_multiple_of(64 << 10);
+            // (the next 256 KiB rather than 64: no more of the card by the
+            // system's count, [`card_charge`], and fewer buffers outgrown)
+            .next_multiple_of(256 << 10);
         let buffer = host()?.uav_buffer(alloc)?;
         name(&buffer, || format!("indirect arguments {alloc:#x}"));
         let old = slot.replace((buffer.clone(), alloc));
@@ -10798,6 +10828,33 @@ impl Meter {
             );
             if crate::shadow::cards() {
                 let per_frame = |i: usize| card[i] as f64 / frames;
+                {
+                    let made = |i: usize| CARD_BUFFERS_MADE[i].load(Ordering::Relaxed);
+                    let class = |c: usize| {
+                        format!("{} of {} MB counted as {} MB", made(c * 3), made(c * 3 + 1) >> 20, made(c * 3 + 2) >> 20)
+                    };
+                    tracing::info!(
+                        "card buffers made so far, by size: under 64 KiB {}; under 256 KiB {}; under 1 MiB {}; larger {}",
+                        class(0),
+                        class(1),
+                        class(2),
+                        class(3)
+                    );
+                    if card_buffer_sites() {
+                        let sites = CARD_BUFFER_SITES.lock().unwrap_or_else(|e| e.into_inner());
+                        let mut most: Vec<_> = sites.iter().collect();
+                        most.sort_unstable_by_key(|(_, s)| std::cmp::Reverse(s[2]));
+                        let said: Vec<String> = most
+                            .iter()
+                            .take(8)
+                            .map(|((file, line), s)| {
+                                let file = file.rsplit(['/', '\\']).next().unwrap_or(file);
+                                format!("{file}:{line} {} of {} MB counted as {} MB", s[0], s[1] >> 20, s[2] >> 20)
+                            })
+                            .collect();
+                        tracing::info!("card buffers made so far, by where: {}", said.join("; "));
+                    }
+                }
                 tracing::info!(
                     "host copies in the card's memory: {} copies {} MB, their bytes from before {} MB; per frame: \
                      {:.1} MB sent up in {:.0} ranges, {:.0} pieces compared on the card, {:.0} of them fetched \
@@ -11784,9 +11841,29 @@ impl Host {
 
     /// A device-local buffer shaders may write (unordered access) and indirect
     /// execution may read, starting in the common state.
+    #[track_caller]
     pub(crate) fn uav_buffer(&self, size: u64) -> Option<ID3D12Resource> {
+        if card_buffer_sites() {
+            let at = std::panic::Location::caller();
+            let mut sites = CARD_BUFFER_SITES.lock().unwrap_or_else(|e| e.into_inner());
+            let site = sites.entry((at.file(), at.line())).or_default();
+            site[0] += 1;
+            site[1] += size;
+            site[2] += card_charge(size);
+        }
         MADE[4].fetch_add(1, Ordering::Relaxed);
         MADE[5].fetch_add(size, Ordering::Relaxed);
+        {
+            let class = match size {
+                0..=0xffff => 0,
+                0x1_0000..=0x3_ffff => 1,
+                0x4_0000..=0xf_ffff => 2,
+                _ => 3,
+            };
+            CARD_BUFFERS_MADE[class * 3].fetch_add(1, Ordering::Relaxed);
+            CARD_BUFFERS_MADE[class * 3 + 1].fetch_add(size, Ordering::Relaxed);
+            CARD_BUFFERS_MADE[class * 3 + 2].fetch_add(card_charge(size), Ordering::Relaxed);
+        }
         let heap = D3D12_HEAP_PROPERTIES {
             Type: D3D12_HEAP_TYPE_DEFAULT,
             ..Default::default()
