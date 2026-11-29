@@ -31,7 +31,47 @@ Everything is measured on one machine and one save:
 | RAM | 32 GB |
 | System | Windows 11 |
 
-## Where it stands (2026-11-28)
+## Where it stands (2026-11-29)
+
+**`main` is the state that played best on this machine so far**: the base as
+of the evening of 2026-11-28, AMD's FSR upscaler in the title's own's place
+(base PR #1236), idle textures let go by the card's rule (base PR #2022),
+and the settings of `scripts\play-radeon.ps1`. One session of about 11
+minutes in the open world on it, Series S, 720 to 1080 by FSR 4.1.2:
+
+| | |
+|---|---|
+| Frame rate in the world | median 19.1 fps; 12.6 to 29.7 fps between the 10th and 90th percentile of 129 five-second reports |
+| Card memory | 11.1 to 11.4 GB of a 13.3 GB budget from world entry to the end; "no room" for new textures at 14 looks |
+| Picture | textures much sharper than with the title's upscaler; interiors lit and dust in the air no longer blinding (light estimate at 1, air's cap at 1) |
+
+**Known faults on `main`:**
+
+- **Reflections are broken with the FSR upscaler**: mirrors, windows and
+  bottles show untextured surfaces. Seen in every run with the upscaler,
+  with the reflection estimate on and off; a run without the upscaler on a
+  later base (`try/next`) had them right. `scripts\play-radeon.ps1
+  -NoUpscaler` leaves the upscaler out. Not yet reported upstream.
+- **Groups of foliage flicker in about three launches of four.** It is
+  decided at launch: the same save flickers in one launch and not in the
+  next. Six unattended launches each way on 2026-11-29: four flickered
+  without ray tracing, six with it.
+- **Faces lose eyes or show grey patches** once the card has no room for new
+  textures; rarer since the card stays under its budget.
+- **Ray tracing (`VICTORY_BVH_BUILDER=1`) works and lights rooms properly,
+  at 14 to 18 fps** in the world with stalls of minutes at 1 to 4 fps. Off.
+- Before these changes, sessions over about 45 minutes ended with white
+  (untextured) surroundings after a drive and then the card's device lost at
+  16.9 GB in use. Not yet repeated at that length on `main`.
+
+Other branches: `try/nvidia` is `main` without the upscaler and without
+PR #2022; `try/next` is the base's main of 2026-11-29 (1,280 more commits)
+merged, which had reflections right and textures after a drive but a lower
+frame rate (median 13.8 fps in one short session) and does not compile with
+the `diagnostics` feature (errors in the base's `copystat.rs` and `host.rs`).
+
+The figures below are from 2026-11-28, before the upscaler and at 1440p
+output.
 
 **In the game, past the prologue, in the open world of Chapter I, at about
 20 frames a second without frame generation. Not yet a comfortable way to
@@ -101,6 +141,13 @@ Small, and all about fitting in 16 GB and 32 GB:
   them. In 17 minutes of play the card never went over its budget, and about
   200 buffers a minute are made where 5,000 to 10,000 were.
   (`crates/victory-gpu/src/host.rs`, three commits on this branch.)
+- **Card buffers sized by what the system counts for them.** On an RX 7800
+  XT a committed buffer of 64 KiB to 256 KiB counts as 256 KiB of the card
+  (measured by an ignored test in `pool.rs`). Batch scratch buffers hold 32
+  batches instead of 8 for the same count, and the log has a census of card
+  buffers by size.
+- **A launcher with the settings measured here**, `scripts\play-radeon.ps1`
+  (see [Running it on an AMD card](#running-it-on-an-amd-card)).
 - **Measurements on this class of machine**, in the tables above, kept up to
   date as the base moves.
 - From our work on an earlier base (not part of this branch): a texture
@@ -112,7 +159,9 @@ Small, and all about fitting in 16 GB and 32 GB:
 
 The base is merged in as it moves; `main` and `vici` follow Marvisak's tree,
 the `try/*` branches are trial merges of other forks, each kept only if a
-measured run on the same save showed it helped.
+measured run on the same save showed it helped. (As of 2026-11-29 `main` is
+the best of those trials instead; Marvisak's tree is the `upstream` it
+started from.)
 
 ## Running it on an AMD card
 
@@ -124,8 +173,13 @@ room, since the process alone takes about 28 GB.
 
 ```powershell
 cargo build --locked --profile diag -p victory --features diagnostics
-scripts\play-foxhound.ps1 -Exe <your dump>\game_scarlett_master.exe -Build diag -SeriesS -Dlss off -NoFrameGenReady
+Get-AMD-FSR.cmd
+scripts\play-radeon.ps1 -Exe <your dump>\game_scarlett_master.exe -Build diag
 ```
+
+`Get-AMD-FSR.cmd` fetches AMD's FSR files from AMD's GitHub once; without
+them, or with `-NoUpscaler`, the title's own upscaler is used (and
+reflections are right, see the known faults above).
 
 - Use the **Series S profile**: without DLSS the title's own upscaler only
   takes the Series S sizes (see the base's manual). The Series X profile has
