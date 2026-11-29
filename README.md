@@ -70,6 +70,25 @@ How this machine got here, each on the same PC:
 | The AMD line then furthest ahead (two forks no longer online), with our memory changes | 25 fps in the opening scenes, 13 to 15 fps near land in Chapter I |
 | trustno1-coder/VIctory-NVIDIA, this branch | 20 to 28 fps in the open world, as above |
 
+## How the layer works, and each part on this machine
+
+None of this is an emulator of the console's CPU: the title's executable is
+loaded as it is and its calls into the console's system are answered by code
+of ours. The parts, by crate (see [docs/architecture.md](docs/architecture.md)):
+
+| Part | What it does | State on the RX 7800 XT / 32 GB |
+|------|--------------|-------|
+| PE loader (`victory-pe`, `victory-loader`) | Reads the title's PE32+ image, maps it, applies relocations, sets up TLS and binds its imports (the IAT) to our implementations | Works: the title starts and runs whole sessions |
+| Console APIs (`victory-hle`) | HLE of the GDK modules the title imports, `xgameruntime` and the D3D12.X entry points of `d3d12_xs` among them: user, saves, packages, input, files | Works for sessions of 46 minutes; saves load and are written |
+| GPU (`victory-gpu`) | The console's D3D12.X objects, command lists, descriptor heaps and GPU memory on host D3D12; pipelines made by worker threads and kept in a pipeline library on disk | Draws the open world at about 20 fps; the card stays within its 13.6 GB budget |
+| Shaders (`victory-shader`) | The console's RDNA 2 shader code recompiled to DXIL, ahead of time or at first use, cached on disk | 19,133 shader containers and 4,094 translations in use in the latest session; about 100 draws a frame still without a host pipeline |
+| Textures and formats (`victory-formats`) | The console GPU's texture layouts (tiling and detiling), BCPack, the XMA2 audio codec | Faces, skin and world textures arrive; host copies of textures take about 8 GB |
+| Ray tracing | The title's ray-tracing structures are not built | Off: no ray-traced shadows or indirect light |
+| Upscaling and frame generation | The title's own FidelityFX upscaler; DLSS and DLSS frame generation on GeForce; AMD FSR 3 frame generation elsewhere | Own upscaler in use; DLSS not available on this card; FSR 3 not measured |
+
+The base's tests need no game data (`cargo test --workspace`); they have not
+been run as part of this fork's sessions, which measure play only.
+
 ## What this fork adds
 
 Small, and all about fitting in 16 GB and 32 GB:
