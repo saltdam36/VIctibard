@@ -67,7 +67,7 @@ How this machine got here, each on the same PC:
 | Tree | Result |
 |---|---|
 | Marvisak/VIctory `13f91ca` (2026-11-25) | 0.7 to 2 s a frame in the world; card and RAM full |
-| The AMD line then furthest ahead (two forks no longer online), with our memory changes | 25 fps in the opening scenes, 13 to 15 fps near land in Chapter I |
+| An earlier AMD-focused base, with our memory changes | 25 fps in the opening scenes, 13 to 15 fps near land in Chapter I |
 | trustno1-coder/VIctory-NVIDIA, this branch | 20 to 28 fps in the open world, as above |
 
 ## How the layer works, and each part on this machine
@@ -103,12 +103,12 @@ Small, and all about fitting in 16 GB and 32 GB:
   (`crates/victory-gpu/src/host.rs`, three commits on this branch.)
 - **Measurements on this class of machine**, in the tables above, kept up to
   date as the base moves.
-- On the older branches of this repository (`try/belobug-next`, `vici`): a
-  texture budget that lets go of host copies whose title memory is unmapped
-  when it is full (texture refusals down from 19,387 to 3,376 in nine
-  minutes), host lists that keep no spare list until reset (1.9 GB less
-  private memory at the same frame rate), and `cargo xtask gaps`, which sums
-  up a run log: frame rate, memory, untranslated shaders, dropped draws.
+- From our work on an earlier base (not part of this branch): a texture
+  budget that lets go of host copies whose title memory is unmapped when it
+  is full (texture refusals down from 19,387 to 3,376 in nine minutes), and
+  host lists that keep no spare list until reset (1.9 GB less private memory
+  at the same frame rate). On the `vici` branch: `cargo xtask gaps`, which
+  sums up a run log: frame rate, memory, untranslated shaders, dropped draws.
 
 The base is merged in as it moves; `main` and `vici` follow Marvisak's tree,
 the `try/*` branches are trial merges of other forks, each kept only if a
