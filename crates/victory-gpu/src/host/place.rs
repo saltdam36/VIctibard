@@ -354,7 +354,10 @@ impl HostList {
             (from, slot)
         };
         if cbv_slot.is_none() {
-            let cap = alloc.max(64 << 10);
+            // Under 64 KiB where that is enough (it was 64 KiB): the system counts 256 KiB of the card for a
+            // buffer of 64 KiB on an RX 7800 XT and its own size for a smaller one (`crate::host::card_charge`).
+            // One is made in nearly every recording: 15,807 in three minutes of play.
+            let cap = alloc.max(60 << 10);
             let buf = host.uav_buffer(cap)?;
             name(&buf, || "placed constants on the card".into());
             let old = {
