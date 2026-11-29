@@ -432,6 +432,51 @@ fn pipeline<'a>(this: This) -> &'a Pipeline {
     unsafe { &*this.cast::<Pipeline>() }
 }
 
+/// Whether the log says, every two seconds, which pipelines lists bound in
+/// them that they had not bound in the two before, and which no more
+/// (`VICTORY_USE_WATCH=1`): what a turn of the camera brings into the frame
+/// and takes out of it, by shader hash, for `VICTORY_LEAVE_OUT`.
+fn use_watch() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("VICTORY_USE_WATCH").is_some_and(|v| v == "1"))
+}
+
+/// [`use_watch`]'s books: the two seconds counted, the pipelines bound in
+/// them and in the two before, and each one's shaders.
+#[derive(Default)]
+struct Uses {
+    window: u64,
+    now: std::collections::HashSet<usize>,
+    before: std::collections::HashSet<usize>,
+    names: std::collections::HashMap<usize, String>,
+}
+
+fn used(key: usize, p: &Pipeline) {
+    static USES: std::sync::LazyLock<std::sync::Mutex<Uses>> = std::sync::LazyLock::new(Default::default);
+    let window = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() / 2);
+    let mut uses = USES.lock().unwrap_or_else(|e| e.into_inner());
+    if uses.window != window {
+        let uses = &mut *uses;
+        let list = |of: &std::collections::HashSet<usize>, not: &std::collections::HashSet<usize>| {
+            let mut names: Vec<&str> =
+                of.difference(not).filter_map(|k| uses.names.get(k)).map(String::as_str).collect();
+            names.sort_unstable();
+            names.dedup();
+            names.join(" ")
+        };
+        let (came, went) = (list(&uses.now, &uses.before), list(&uses.before, &uses.now));
+        tracing::info!("use watch: {} pipelines bound; came: [{came}]; went: [{went}]", uses.now.len());
+        uses.before = std::mem::take(&mut uses.now);
+        uses.window = window;
+    }
+    if uses.now.insert(key) && !uses.names.contains_key(&key) {
+        let name = p.shaders.iter().map(|s| format!("{}:{}", &s.stage[..1], s.hash)).collect::<Vec<_>>().join("+");
+        uses.names.insert(key, name);
+    }
+}
+
 /// List method: logs each pipeline's shaders the first time a list binds
 /// it, so a run lists the shaders its frames need first.
 pub(crate) fn bound(this: This) {
@@ -439,6 +484,9 @@ pub(crate) fn bound(this: This) {
         return;
     }
     let p = pipeline(this);
+    if use_watch() {
+        used(this as usize, p);
+    }
     if p.bound.swap(true, std::sync::atomic::Ordering::Relaxed) {
         return;
     }
