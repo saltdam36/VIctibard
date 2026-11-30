@@ -7,8 +7,12 @@
 #     dust indoors), the reflection estimate off;
 #   - the texture queue's line at 85 % of the card's budget (94 %: the card went past its budget sooner);
 #   - AMD's FSR upscaler in the title's own's place, 720 to 1080, where Get-AMD-FSR.cmd has put its file
-#     (FSR 4.1.2 on that card; sharper, the same frame rate). KNOWN FAULT: with it, reflections (mirrors,
-#     windows, bottles) come out untextured. -NoUpscaler leaves it out and they are right.
+#     (FSR 4.1.2 on that card; sharper, the same frame rate). With it the reflections' miss program is
+#     kept (VICTORY_RAYMISS_KEEP=1): without, mirrors, windows and bottles came out untextured (three runs
+#     from one save: upscaler on broken, on with this right, off right; slight grain on faces and eyes);
+#   - the PC-memory rule that lets idle texture copies go after one second off (VICTORY_HOST_TEXTURE_SWEEP=0):
+#     on 32 GB the PC's memory is tight from world entry, and with the rule a frame of about 200 ms came in
+#     40 to 54 of every 58 seconds on the ground, without it in 0 to 2. The card's own rule still applies.
 #
 #   scripts\play-radeon.ps1 -Exe <path to game_scarlett_master.exe> [-Build diag|release] [-Runtime <folder>]
 #                           [-FrameGen] [-NoUpscaler] [NAME=VALUE ...]
@@ -32,10 +36,11 @@ if ($Runtime) {
 $more = @{
     VICTORY_INDIRECT_BATCH = '1'; VICTORY_TEXTURE_ROOM_PERCENT = '85'
     VICTORY_AMBIENT = '1'; VICTORY_AMBIENT_AIR = '1'; VICTORY_AMBIENT_SPECULAR = '0'
+    VICTORY_HOST_TEXTURE_SWEEP = '0'
 }
 $fx = if ($env:VICTORY_FIDELITYFX_DIR) { $env:VICTORY_FIDELITYFX_DIR } else { Join-Path $PSScriptRoot '..\amd-sdk\FidelityFX\bin' }
 if (-not $NoUpscaler -and (Test-Path -LiteralPath (Join-Path $fx 'amd_fidelityfx_upscaler_dx12.dll'))) {
-    $more.VICTORY_FSR_UPSCALE = '1'; $more.VICTORY_DLSS_MODE = 'quality'
+    $more.VICTORY_FSR_UPSCALE = '1'; $more.VICTORY_DLSS_MODE = 'quality'; $more.VICTORY_RAYMISS_KEEP = '1'
     $more.VICTORY_FIDELITYFX_DIR = (Resolve-Path -LiteralPath $fx).ProviderPath
 }
 foreach ($pair in $Switches) {

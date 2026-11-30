@@ -37,7 +37,8 @@ Everything is measured on one machine and one save:
 of the evening of 2026-11-28, AMD's FSR upscaler in the title's own's place
 (base PR #1236), idle textures let go by the card's rule (base PR #2022),
 and the settings of `scripts\play-radeon.ps1`. One session of about 11
-minutes in the open world on it, Series S, 720 to 1080 by FSR 4.1.2:
+minutes in the open world on it, Series S, 720 to 1080 by FSR 4.1.2
+(before the two settings of the evening, see below):
 
 | | |
 |---|---|
@@ -45,13 +46,27 @@ minutes in the open world on it, Series S, 720 to 1080 by FSR 4.1.2:
 | Card memory | 11.1 to 11.4 GB of a 13.3 GB budget from world entry to the end; "no room" for new textures at 14 looks |
 | Picture | textures much sharper than with the title's upscaler; interiors lit and dust in the air no longer blinding (light estimate at 1, air's cap at 1) |
 
+Two settings added to `scripts\play-radeon.ps1` on the evening of 2026-11-29,
+each measured from one save:
+
+- `VICTORY_HOST_TEXTURE_SWEEP=0`: the rule that lets idle texture copies go
+  after one second while the PC's memory is tight is off. With it a frame of
+  about 200 ms came in 40 to 54 of every 58 seconds on the ground; without
+  it in 0 to 2 (base issue #3512; base PR #3681 is the fix in progress).
+- `VICTORY_RAYMISS_KEEP=1` with the FSR upscaler: reflections in mirrors,
+  windows and bottles are right again (they were untextured in every run
+  with the upscaler before), at the cost of slight grain on faces and eyes.
+  Base PR #2764 fixes this without the grain; it is not in `main` yet.
+
+With both, 25 minutes in the city: median 27 fps, 18 to
+39 fps between the 10th and 90th percentile of 1,500 one-second reports, a
+frame over 150 ms in 1.7 % of those seconds.
+
 **Known faults on `main`:**
 
-- **Reflections are broken with the FSR upscaler**: mirrors, windows and
-  bottles show untextured surfaces. Seen in every run with the upscaler,
-  with the reflection estimate on and off; a run without the upscaler on a
-  later base (`try/next`) had them right. `scripts\play-radeon.ps1
-  -NoUpscaler` leaves the upscaler out. Not yet reported upstream.
+- **The card's device hung once (0x887A0006)** 23 minutes into a session with
+  the texture queue's line raised to 92 %, at a car crash, the card at 12.2 GB
+  of 13.3 GB. Not seen at 85 %, the setting here.
 - **Groups of foliage flicker in about three launches of four.** It is
   decided at launch: the same save flickers in one launch and not in the
   next. Six unattended launches each way on 2026-11-29: four flickered
