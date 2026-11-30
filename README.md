@@ -76,7 +76,7 @@ None of this is an emulator of the console's CPU: the title's executable is
 loaded as it is and its calls into the console's system are answered by code
 of ours. The parts, by crate (see [docs/architecture.md](docs/architecture.md)):
 
-| Part | What it does | State on the RX 7800 XT / 32 GB |
+| Part | What it does | State |
 |------|--------------|-------|
 | PE loader (`victory-pe`, `victory-loader`) | Reads the title's PE32+ image, maps it, applies relocations, sets up TLS and binds its imports (the IAT) to our implementations | Works: the title starts and runs whole sessions |
 | Console APIs (`victory-hle`) | HLE of the GDK modules the title imports, `xgameruntime` and the D3D12.X entry points of `d3d12_xs` among them: user, saves, packages, input, files | Works for sessions of 46 minutes; saves load and are written |
